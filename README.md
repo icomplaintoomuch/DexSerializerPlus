@@ -1,6 +1,6 @@
 # DexSerializerPlus
 
-###12/9/2026
+### 12/9/2026
 I dont feel like continuing DexSerializerPlus Mainly Because I Got A Ton Of Better Projects i want to work on other than dexserializerplus so for that DexSerializerPlus Would Be Getting One More Update Before this repo is archived thanks for anyone reading this
 
 
