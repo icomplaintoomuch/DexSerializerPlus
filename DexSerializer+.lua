@@ -292,7 +292,7 @@ Serializer = (function()
 		["SharedString"] = "\28",
 		["OptionalCoordinateFrame"] = "\30",
 		["Font"] = "\32",
-		["UniqueId"] = "\33"
+		["UniqueId"] = "\31"
 	}
 
 	local binaryCFrameMap = {
@@ -726,23 +726,7 @@ Serializer = (function()
 			end
 			return concat(result)
 		end,
-		-- uniqueid
-		["UniqueId"] = function(objs,name,func)
-			local szObjs = #objs
-			local result = tableCreate(szObjs)
-			for i = 1,szObjs do
-				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
-
-				local ok, str = pcall(tostring, val)
-				if ok and str then
-					result[i] = s_pack("<I4",#str)..str
-				else
-					result[i] = s_pack("<I4",0)
-				end
-			end
-			return concat(result)
-		end,
+		-- UniqueId/HistoryId intentionally unhandled: needs the 16-byte binary encoding, and Studio regenerates them on load
 	}
 
 	local specialProps = {
