@@ -239,7 +239,7 @@ Serializer = (function()
 		end,
 		["Axes"] = function(name,val)
 			local axisInt = (val.Z and 4 or 0) + (val.Y and 2 or 0) + (val.X and 1 or 0)
-			return format('\n<Axes name="%s">\n<axes>%d</axes>\n</Faces>',name,axisInt)
+			return format('\n<Axes name="%s">\n<axes>%d</axes>\n</Axes>',name,axisInt)
 		end,
 		["Ray"] = function(name,val)
 			local origin = val.Origin
@@ -971,7 +971,7 @@ Serializer = (function()
 	end
 
 	local function serializeBinary(root,filename,saveSettings)
-		local header = {"\60\114\111\98\108\111\120\31\137\255\13\10\26\10\0\0","","","\0\0\0\0\0\0\0\0"}
+		local header = {"\60\114\111\98\108\111\120\33\137\255\13\10\26\10\0\0","","","\0\0\0\0\0\0\0\0"}
 		local metaBuf = {"\77\69\84\65\36\0\0\0\34\0\0\0\0\0\0\0\240\19\1\0\0\0\18\0\0\0\69\120\112\108\105\99\105\116\65\117\116\111\74\111\105\110\116\115\4\0\0\0\116\114\117\101"}
 		local sstrBuf = {}
 		local instBuf,instBufCount = {},1
@@ -1337,7 +1337,11 @@ Serializer = (function()
 						end
 					end
 
-					local propData = handler(objs,indexName,func)
+					local okH,propData = pcall(handler,objs,indexName,func)
+					if not okH then
+						warn("[DexSerializer] skipped "..class.."."..propName..": "..tostring(propData))
+						continue
+					end
 					if not propData then continue end
 					propChunkData[4] = propData
 
