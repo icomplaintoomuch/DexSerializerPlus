@@ -25,6 +25,17 @@ It would be nice if someone forked and improved it
 - Use buffer
 - Use ReflectionService
 
+things i improved:
+- newer types: added UniqueId
+- buffer: the int, float, UDim, UDim2, Color3, Vector2, Vector3, CFrame
+  position, Rect, Enum, and BrickColor encoders now write into a buffer
+  instead of building a giant table of 1-char strings
+- ReflectionService: added as an opt-in path (Settings.Serializer.
+  UseReflectionService, off by default). checks its own output before
+  trusting it and falls back to the API dump automatically if anything's
+  missing - as of now ReflectionService still doesn't show everything the
+  dump does (e.g. no equivalent to a "Hidden" tag), so basically this is
+  just an option rn
 
 ]]
 
@@ -53,14 +64,15 @@ DefaultSettings = {
 		IsolateStarterPlayer = true,
 		Binary = true,
 		Callback = false,
-		Clipboard = false
+		Clipboard = false,
+		UseReflectionService = false
 	}
 }
 
 Serializer = (function()
 	local Serializer = {}
 
-	local oldIndex,getnspval,getbspval,gethiddenprop,getnilinstances,getpcd,encodeBase64,lz4compress,hashmd5
+	local oldIndex,getnspval,getbspval,gethiddenprop,getnilinstances,_getpcd,encodeBase64,lz4compress,hashmd5
 	local classes,saveProps,testInsts = {},{},{}
 	local tostring = tostring
 	local format = string.format
@@ -82,6 +94,13 @@ Serializer = (function()
 	local s_rep = string.rep
 	local nilSafe = {}
 	local gameId
+	local defaultFolder = Instance.new("Folder")
+	local function rawIdx(o,n) return o[n] end
+	local function safeGet(obj,name)
+		local ok,v = pcall(rawIdx,obj,name)
+		if ok then return v end
+		return defaultFolder[name] -- folder-converted classes: use the Folder default
+	end
 
 	local propBypass = {
 		["BasePart"] = {
@@ -315,7 +334,7 @@ Serializer = (function()
 			local result = tableCreate(szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				result[i] = s_pack("<I4",#val)..val
 			end
@@ -326,7 +345,7 @@ Serializer = (function()
 			local result = tableCreate(szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				result[i] = s_pack("<I4",#val)..val
 			end
@@ -349,7 +368,7 @@ Serializer = (function()
 			local result = tableCreate(szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				result[i] = val and "\1" or "\0"
 			end
@@ -360,7 +379,7 @@ Serializer = (function()
 			local buf = buffer.create(4*szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 				writePlane32(buf, 0, szObjs, i, val < 0 and 2 * -val - 1 or 2 * val)
 			end
 			return buffer.tostring(buf)
@@ -370,7 +389,7 @@ Serializer = (function()
 			local buf = buffer.create(4*szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 				writePlane32(buf, 0, szObjs, i, lrotate(s_unpack(">I4", s_pack(">f", val)), 1))
 			end
 			return buffer.tostring(buf)
@@ -380,7 +399,7 @@ Serializer = (function()
 			local buf = buffer.create(8*szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 				buffer.writef64(buf, 8*(i-1), val)
 			end
 			return buffer.tostring(buf)
@@ -391,7 +410,7 @@ Serializer = (function()
 			local offsetBase = 4*szObjs
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 				local offset = val.Offset
 
 				writePlane32(buf, 0, szObjs, i, lrotate(s_unpack(">I4", s_pack(">f", val.Scale)), 1))
@@ -407,7 +426,7 @@ Serializer = (function()
 			local yOffsetBase = 3*4*szObjs
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 				local x,y = val.X,val.Y
 				local xOffset,yOffset = x.Offset,y.Offset
 
@@ -423,7 +442,7 @@ Serializer = (function()
 			local result = tableCreate(szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 				local origin = val.Origin
 				local dir = val.Direction
 				result[i] = s_pack("<ffffff", origin.X, origin.Y, origin.Z, dir.X, dir.Y, dir.Z)
@@ -435,7 +454,7 @@ Serializer = (function()
 			local result = tableCreate(szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				local faceInt = (val.Front and 32 or 0) + (val.Bottom and 16 or 0) + (val.Left and 8 or 0) + (val.Back and 4 or 0) + (val.Top and 2 or 0) + (val.Right and 1 or 0)
 				result[i] = s_pack("b", faceInt)
@@ -447,7 +466,7 @@ Serializer = (function()
 			local result = tableCreate(szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				local axisInt = (val.Z and 4 or 0) + (val.Y and 2 or 0) + (val.X and 1 or 0)
 				result[i] = s_pack("b", axisInt)
@@ -459,7 +478,7 @@ Serializer = (function()
 			local buf = buffer.create(4*szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 				writePlane32(buf, 0, szObjs, i, val.Number)
 			end
 			return buffer.tostring(buf)
@@ -471,7 +490,7 @@ Serializer = (function()
 			local bBase = 8*szObjs
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				writePlane32(buf, 0, szObjs, i, lrotate(s_unpack(">I4", s_pack(">f", val.R)), 1))
 				writePlane32(buf, gBase, szObjs, i, lrotate(s_unpack(">I4", s_pack(">f", val.G)), 1))
@@ -485,7 +504,7 @@ Serializer = (function()
 			local yBase = 4*szObjs
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				writePlane32(buf, 0, szObjs, i, lrotate(s_unpack(">I4", s_pack(">f", val.X)), 1))
 				writePlane32(buf, yBase, szObjs, i, lrotate(s_unpack(">I4", s_pack(">f", val.Y)), 1))
@@ -499,7 +518,7 @@ Serializer = (function()
 			local zBase = 8*szObjs
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				writePlane32(buf, 0, szObjs, i, lrotate(s_unpack(">I4", s_pack(">f", val.X)), 1))
 				writePlane32(buf, yBase, szObjs, i, lrotate(s_unpack(">I4", s_pack(">f", val.Y)), 1))
@@ -515,7 +534,7 @@ Serializer = (function()
 			local zBase = 8*szObjs
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				local componentStr = s_pack("<fffffffff",select(4,components(val)))
 				rotBytes[i] = binaryCFrameMap[componentStr] or "\0"..componentStr
@@ -532,7 +551,7 @@ Serializer = (function()
 			local buf = buffer.create(4*szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 				writePlane32(buf, 0, szObjs, i, val.Value)
 			end
 			return buffer.tostring(buf)
@@ -542,7 +561,7 @@ Serializer = (function()
 			local result = tableCreate(szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				result[i] = s_pack("<i2i2i2", val.X, val.Y, val.Z)
 			end
@@ -553,7 +572,7 @@ Serializer = (function()
 			local result = tableCreate(szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				local numKeypoints = #val.Keypoints
 				result[i] = s_pack("<I4"..s_rep("fff",numKeypoints), numKeypoints, unpack(split(tostring(val)," ")))
@@ -565,7 +584,7 @@ Serializer = (function()
 			local result = tableCreate(szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				local numKeypoints = #val.Keypoints
 				result[i] = s_pack("<I4"..s_rep("fffff",numKeypoints), numKeypoints, unpack(split(tostring(val)," ")))
@@ -577,7 +596,7 @@ Serializer = (function()
 			local result = tableCreate(szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				result[i] = s_pack("<ff", val.Min, val.Max)
 			end
@@ -591,7 +610,7 @@ Serializer = (function()
 			local yMaxBase = 3*4*szObjs
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				local min = val.Min
 				local max = val.Max
@@ -608,7 +627,7 @@ Serializer = (function()
 			local result = tableCreate(szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				if val then
 					result[i] = "\1"..s_pack("<fffff", val.Density, val.Friction, val.Elasticity, val.FrictionWeight, val.ElasticityWeight)
@@ -623,7 +642,7 @@ Serializer = (function()
 			local result = tableCreate(szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				result[i] = "\1"..s_pack("<bbb", val.R, val.G, val.B)
 			end
@@ -636,7 +655,7 @@ Serializer = (function()
 			for i = 1,szObjs do
 				local start = i-1
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 				local bytes = s_pack(">I8", val < 0 and 2 * -val - 1 or 2 * val)
 				for b = 1,8 do
 					result[start + b + sep*(b-1)] = sub(bytes,b,b)
@@ -664,9 +683,14 @@ Serializer = (function()
 				local boolPos = startOffset + thirdArrayEnd + i+1
 
 				local val,exists
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
-				if not val then exists = false val = CFrame.new() else exists = true end
+				if not val then
+				exists = false
+				val = CFrame.new()
+			else
+				exists = true
+			end
 
 				local componentStr = s_pack("<fffffffff",select(4,components(val)))
 				result[startOffset + i] = binaryCFrameMap[componentStr] or "\0"..componentStr
@@ -691,7 +715,7 @@ Serializer = (function()
 			local result = tableCreate(szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				local family = s_pack("<I4",#val.Family)..val.Family
 				local weight = s_pack("<I2",val.Weight.Value)
@@ -702,13 +726,13 @@ Serializer = (function()
 			end
 			return concat(result)
 		end,
-		-- unique id stuff
+		-- uniqueid
 		["UniqueId"] = function(objs,name,func)
 			local szObjs = #objs
 			local result = tableCreate(szObjs)
 			for i = 1,szObjs do
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 
 				local ok, str = pcall(tostring, val)
 				if ok and str then
@@ -783,13 +807,13 @@ Serializer = (function()
 				if prop.Serialization.CanSave or (propBypass[curClassName] and propBypass[curClassName][propName]) then
 					if not propFilter[curClassName] or not propFilter[curClassName][propName] then
 						if prop.Tags and prop.Tags.NotScriptable then
-							local s,ret1,ret2 = pcall(getnspval,obj,propName)
+							local s,_ret1,ret2 = pcall(getnspval,obj,propName)
 							if s and type(ret2) ~= "string" then
 								result[count] = prop
 								count = count + 1
 							end
 						else
-							local s,e = pcall(function() return obj[propName] end)
+							local s,_e = pcall(function() return obj[propName] end)
 							if s then
 								result[count] = prop
 								count = count + 1
@@ -911,8 +935,8 @@ Serializer = (function()
 		for i = 1,#objs do
 			local nextRoot = objs[i]
 			local descs = nextRoot:GetDescendants()
-			descs[0] = nextRoot
-			for i = 0,#descs do
+			table.insert(descs, 1, nextRoot)
+			for i = 1,#descs do
 				local obj = descs[i]
 				if (isa(obj,"LocalScript") or isa(obj,"ModuleScript")) and not checked[obj] then
 					local ignored = false
@@ -963,8 +987,6 @@ Serializer = (function()
 	end
 
 	local function serializeBinary(root,filename,saveSettings)
-		local mainBuf = {}
-
 		local header = {"\60\114\111\98\108\111\120\33\137\255\13\10\26\10\0\0","","","\0\0\0\0\0\0\0\0"}
 		local metaBuf = {"\77\69\84\65\36\0\0\0\34\0\0\0\0\0\0\0\240\19\1\0\0\0\18\0\0\0\69\120\112\108\105\99\105\116\65\117\116\111\74\111\105\110\116\115\4\0\0\0\116\114\117\101"}
 		local sstrBuf = {}
@@ -1158,7 +1180,7 @@ Serializer = (function()
 			for i = 1,szObjs do
 				local start = i-1
 				local val
-				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = objs[i][name] end
+				if func then val = func(objs[i],name) elseif oldIndex then val = oldIndex(objs[i],name) else val = safeGet(objs[i],name) end
 				local ref = refs[val] or -1
 				local accRef
 
@@ -1483,10 +1505,8 @@ Serializer = (function()
 
 		local startB = tick()
 		local folderClasses = {["Player"] = true, ["PlayerScripts"] = true, ["PlayerGui"] = true, ["ScriptDebugger"] = true, ["Breakpoints"] = true, ["DebuggerWatch"] = true}
-		local insts = {}
 		local refs = {}
 		local refCount = 1
-		local depths = {}
 		local filter = {}
 		local hashs = {}
 		local sharedStrings = {}
@@ -1526,13 +1546,23 @@ Serializer = (function()
 			end
 
 			local ref = refs[obj]
-			if not ref then ref = refCount refs[obj] = ref refCount = refCount + 1 end
+			if not ref then
+				ref = refCount
+				refs[obj] = ref
+				refCount = refCount + 1
+			end
 
 			local props = saveProps[class]
-			if not props then props = getSaveProps(obj,class) saveProps[class] = props end
+			if not props then
+				props = getSaveProps(obj,class)
+				saveProps[class] = props
+			end
 
 			local testInst = testInsts[class]
-			if not testInst then testInst = (not savingDefaultProps and getTestInst(class) or {}) testInsts[class] = testInst end
+			if not testInst then
+				testInst = (not savingDefaultProps and getTestInst(class) or {})
+				testInsts[class] = testInst
+			end
 
 			buffer[bufferCount] = format('\n<Item class="%s" referent="RBX%d">\n<Properties>',class,ref)
 			bufferCount = bufferCount + 1
@@ -1557,7 +1587,7 @@ Serializer = (function()
 								local rawHash = hashmd5(content)
 								local newHash = ""
 								for i = 1,#rawHash,2 do
-									newHash = newHash..string.char(tonumber(rawHash:sub(i,i+1),16))
+									newHash = newHash..string.char(tonumber(rawHash:sub(i,i+1),16) or 0)
 								end
 								hash = encodeBase64(newHash)
 								hashs[content] = hash
@@ -1580,7 +1610,7 @@ Serializer = (function()
 						end
 					end
 				else
-					if oldIndex then propVal = oldIndex(obj,indexName) else propVal = obj[indexName] end
+					if oldIndex then propVal = oldIndex(obj,indexName) else propVal = safeGet(obj,indexName) end
 				end
 
 				if testInst[indexName] ~= propVal or (savingDefaultProps and propVal ~= nil) then
@@ -1593,9 +1623,13 @@ Serializer = (function()
 					elseif typeData.Category == "Enum" then
 						buffer[bufferCount] = format('\n<token name="%s">%d</token>',propName,propVal.Value)
 					elseif classes[propType] and propVal then
-						local ref = refs[propVal]
-						if not ref then ref = refCount refs[propVal] = ref refCount = refCount + 1 end
-						buffer[bufferCount] = format('\n<Ref name="%s">RBX%d</Ref>',propName,ref)
+						local propRef = refs[propVal]
+						if not propRef then
+							propRef = refCount
+							refs[propVal] = propRef
+							refCount = refCount + 1
+						end
+						buffer[bufferCount] = format('\n<Ref name="%s">RBX%d</Ref>',propName,propRef)
 					else
 						buffer[bufferCount] = ""
 					end
@@ -1752,7 +1786,7 @@ Serializer = (function()
 		getnspval = gethiddenprop
 		getbspval = env.getbspval
 		getnilinstances = env.getnilinstances
-		getpcd = env.getpcd
+		_getpcd = env.getpcd
 		encodeBase64 = env.encodeBase64
 		lz4compress = env.lz4compress
 		classes = API.Classes
@@ -1774,45 +1808,116 @@ Main = (function()
 	local Main = {}
 
 	Main.FetchAPI = function()
-	local api
+		-- ReflectionService, is gonna be a setting but for right now its just going to be a setting
+		if Settings.Serializer.UseReflectionService then
+			local ok, reflected = pcall(function()
+				local ReflectionService = game:GetService("ReflectionService")
+				local allCapabilities = SecurityCapabilities.new(table.unpack(Enum.SecurityCapability:GetEnumItems()))
+				local reflectedClasses = ReflectionService:GetClasses({Security = allCapabilities})
+				if not reflectedClasses or #reflectedClasses == 0 then return nil end
 
-local function tryDecode(raw)
-	if type(raw) == "table" then return raw end
-	if type(raw) ~= "string" or #raw < 1000 then return nil end -- 404 text etc.
-	local ok, decoded = pcall(function() return service.HttpService:JSONDecode(raw) end)
-	if ok and type(decoded) == "table" and decoded.Classes then return decoded end
-end
+				local classes = {}
+				for _,rc in ipairs(reflectedClasses) do
+					local props = ReflectionService:GetPropertiesOfClass(rc.Name, {Security = allCapabilities})
+					local newClass = {Name = rc.Name, Properties = {}, Functions = {}, Events = {}, Callbacks = {}, Tags = {}}
 
-if game:GetService("RunService"):IsStudio() then
-	api = tryDecode(require(game.ReplicatedStorage.FullAPI))
-else
-	local urls = {}
+					if rc.Tags then for _,tag in pairs(rc.Tags) do newClass.Tags[tag] = true end end
 
-	local ok, clientVersion = pcall(function()
-		return game:HttpGet("https://clientsettings.roblox.com/v2/client-version/WindowsPlayer")
-	end)
-	if ok then
-		local ok2, decoded = pcall(function() return service.HttpService:JSONDecode(clientVersion) end)
-		if ok2 and decoded and decoded.clientVersionUpload then
-			urls[#urls+1] = "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/"..decoded.clientVersionUpload.."/Full-API-Dump.json"
+					if props then
+						for _,p in ipairs(props) do
+							if not p.Serialization then return nil end -- it cant tell whats is saveable so its just going to exit out entirely.
+
+							local newMember = {Name = p.Name, Class = rc.Name, Tags = {}, ValueType = p.ValueType, Category = p.Category, Serialization = p.Serialization}
+							if p.Tags then for _,tag in pairs(p.Tags) do newMember.Tags[tag] = true end end
+							table.insert(newClass.Properties, newMember)
+						end
+					end
+
+					classes[rc.Name] = newClass
+				end
+
+				for name,c in pairs(classes) do
+					local rc = nil
+					for _,x in ipairs(reflectedClasses) do
+						if x.Name == name then
+							rc = x
+							break
+						end
+					end
+					c.Superclass = rc and rc.Superclass and classes[rc.Superclass]
+				end
+
+				-- some checks agasinst some properties
+				local partClass = classes["Part"]
+				if not partClass then return nil end
+				local hasSize = false
+				for _,p in ipairs(partClass.Properties) do
+					if p.Name == "Size" then
+						hasSize = true
+						break
+					end
+				end
+				if not hasSize then return nil end
+
+				return classes
+			end)
+
+			if ok and reflected then
+				local function getMember(class,member)
+					if not reflected[class] or not reflected[class][member] then return end
+					local result = {}
+					local currentClass = reflected[class]
+					while currentClass do
+						for _,entry in pairs(currentClass[member]) do result[#result+1] = entry end
+						currentClass = currentClass.Superclass
+					end
+					table.sort(result,function(a,b) return a.Name < b.Name end)
+					return result
+				end
+
+				return {Classes = reflected, Enums = {}, GetMember = getMember}
+			end
 		end
-	end
 
-	urls[#urls+1] = "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/refs/heads/roblox/Full-API-Dump.json"
-	urls[#urls+1] = "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/roblox/Full-API-Dump.json"
+		local api
 
-	for _,url in ipairs(urls) do
-		local okGet, body = pcall(function() return game:HttpGet(url) end)
-		if okGet then
-			api = tryDecode(body)
-			if api then break end
+		local function tryDecode(raw)
+			if type(raw) == "table" then return raw end
+			if type(raw) ~= "string" or #raw < 1000 then return nil end -- 404 text etc.
+			local ok, decoded = pcall(function() return service.HttpService:JSONDecode(raw) end)
+			if ok and type(decoded) == "table" and decoded.Classes then return decoded end
 		end
-	end
-end
 
-if not api then
-	error("FetchAPI: could not download a valid API dump")
-end
+		if game:GetService("RunService"):IsStudio() then
+			api = tryDecode(require(game.ReplicatedStorage.FullAPI))
+		else
+			local urls = {}
+
+			local ok, clientVersion = pcall(function()
+				return game:HttpGet("https://clientsettings.roblox.com/v2/client-version/WindowsPlayer")
+			end)
+			if ok then
+				local ok2, decoded = pcall(function() return service.HttpService:JSONDecode(clientVersion) end)
+				if ok2 and decoded and decoded.clientVersionUpload then
+					urls[#urls+1] = "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/"..decoded.clientVersionUpload.."/Full-API-Dump.json"
+				end
+			end
+
+			urls[#urls+1] = "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/refs/heads/roblox/Full-API-Dump.json"
+			urls[#urls+1] = "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/roblox/Full-API-Dump.json"
+
+			for _,url in ipairs(urls) do
+				local okGet, body = pcall(function() return game:HttpGet(url) end)
+				if okGet then
+					api = tryDecode(body)
+					if api then break end
+				end
+			end
+		end
+
+		if not api then
+			error("FetchAPI: could not download a valid API dump")
+		end
 		local classes,enums = {},{}
 
 		for _,class in pairs(api.Classes) do
@@ -1919,6 +2024,8 @@ end)()
 
 return {
 	Init = function(oldindex)
+		Main.ResetSettings()
+
 		local api, e = Main.FetchAPI()
 		if not api then
 			return nil, "FetchAPI failed (" .. tostring(e) .. ")"
@@ -1937,7 +2044,6 @@ return {
 		env.lz4compress = lz4compress or (syn and syn.crypt.lz4.compress)
 		env.hashmd5 = (syn and function(s) return syn.crypt.custom.hash("md5",s) end) or (crypt and function(s) return crypt.hash(s,"md5") end)
 
-		Main.ResetSettings()
 		Serializer.Init(oldindex)
 
 		return true
