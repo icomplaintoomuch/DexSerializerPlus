@@ -1774,38 +1774,45 @@ Main = (function()
 	local Main = {}
 
 	Main.FetchAPI = function()
-		local rawAPI
-		local versionTag = "refs/heads/roblox"
+	local api
 
-		-- fetch API dump matched to current build, fallback to latest
-		if game:GetService("RunService"):IsStudio() then
-			rawAPI = require(game.ReplicatedStorage.FullAPI)
-		else
-			local ok, clientVersion = pcall(function()
-				return game:HttpGet("https://clientsettings.roblox.com/v2/client-version/WindowsPlayer")
-			end)
+local function tryDecode(raw)
+	if type(raw) == "table" then return raw end
+	if type(raw) ~= "string" or #raw < 1000 then return nil end -- 404 text etc.
+	local ok, decoded = pcall(function() return service.HttpService:JSONDecode(raw) end)
+	if ok and type(decoded) == "table" and decoded.Classes then return decoded end
+end
 
-			local versionHash
-			if ok and clientVersion then
-				local ok2, decoded = pcall(function() return service.HttpService:JSONDecode(clientVersion) end)
-				if ok2 and decoded and decoded.clientVersionUpload then
-					versionHash = decoded.clientVersionUpload
-				end
-			end
+if game:GetService("RunService"):IsStudio() then
+	api = tryDecode(require(game.ReplicatedStorage.FullAPI))
+else
+	local urls = {}
 
-			if versionHash then
-				local ok3, versionedDump = pcall(function()
-					return game:HttpGet("https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/"..versionHash.."/Full-API-Dump.json")
-				end)
-				if ok3 and versionedDump then rawAPI = versionedDump end
-			end
-
-			if not rawAPI then
-				rawAPI = game:HttpGet("https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/refs/heads/roblox/Full-API-Dump.json")
-			end
+	local ok, clientVersion = pcall(function()
+		return game:HttpGet("https://clientsettings.roblox.com/v2/client-version/WindowsPlayer")
+	end)
+	if ok then
+		local ok2, decoded = pcall(function() return service.HttpService:JSONDecode(clientVersion) end)
+		if ok2 and decoded and decoded.clientVersionUpload then
+			urls[#urls+1] = "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/"..decoded.clientVersionUpload.."/Full-API-Dump.json"
 		end
-		
-		local api = service.HttpService:JSONDecode(rawAPI)
+	end
+
+	urls[#urls+1] = "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/refs/heads/roblox/Full-API-Dump.json"
+	urls[#urls+1] = "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/roblox/Full-API-Dump.json"
+
+	for _,url in ipairs(urls) do
+		local okGet, body = pcall(function() return game:HttpGet(url) end)
+		if okGet then
+			api = tryDecode(body)
+			if api then break end
+		end
+	end
+end
+
+if not api then
+	error("FetchAPI: could not download a valid API dump")
+end
 		local classes,enums = {},{}
 
 		for _,class in pairs(api.Classes) do
